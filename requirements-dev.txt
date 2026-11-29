@@ -10,3 +10,4 @@ mypy==2.4.0
 
 # Git hooks
 pre-commit==4.7.0
+pip-audit==2.10.1
