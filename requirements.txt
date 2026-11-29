@@ -19,3 +19,8 @@ python-dotenv==1.2.4
 email-validator==2.4.0
 pwdlib[argon2]==0.4.2
 prometheus-client==0.26.0
+
+# Security updates
+msgpack>=1.2.3
+setuptools>=84.1.0
+urllib3>=2.8.0
