@@ -102,6 +102,11 @@ jobs:
   container-image-scan:
     name: Container Image Vulnerability Scan
     runs-on: ubuntu-latest
+    needs:
+      - quality
+      - dependency-audit
+      - static-application-security-test
+      - secret-scanning
 
     permissions:
       contents: read
@@ -127,3 +132,26 @@ jobs:
           exit-code: '0'
           format: table
           skip-files: '**/pip/_vendor/bom.cdx.json'
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Tag and push Docker image
+        if: github.event_name == 'push'
+        run: |
+          IMAGE="namankali/rate-limiting-service"
+
+          docker tag rate-limiting-service:${GITHUB_SHA} ${IMAGE}:${GITHUB_SHA}
+          docker tag rate-limiting-service:${GITHUB_SHA} ${IMAGE}:${GITHUB_REF_NAME}
+
+          docker push ${IMAGE}:${GITHUB_SHA}
+          docker push ${IMAGE}:${GITHUB_REF_NAME}
+
+          if [ "${GITHUB_REF_NAME}" = "main" ]; then
+            docker tag rate-limiting-service:${GITHUB_SHA} ${IMAGE}:latest
+            docker push ${IMAGE}:latest
+          fi
