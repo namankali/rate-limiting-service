@@ -176,7 +176,6 @@ jobs:
           format: table
           skip-files: '**/pip/_vendor/bom.cdx.json'
 
-      # Scan the published multi-platform image
       - name: Scan published image with Trivy
         if: github.event_name == 'push'
         uses: aquasecurity/trivy-action@v0.36.0
