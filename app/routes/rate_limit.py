@@ -17,8 +17,8 @@ async def evaluate_request(
     session: DataBaseSession,
     authorisation: AuthorizationServiceDependency,
 ) -> RateLimitResponse:
-    print("incoming payload", payload)
-    print("authorisation", authorisation)
+    # print("incoming payload", payload)
+    # print("authorisation", authorisation)
     service = cast(RateLimitingService, request.app.state.rate_limiting_service)
     try:
         result = await service.evaluate_request(
@@ -31,7 +31,7 @@ async def evaluate_request(
             method=payload.method,
         )
 
-        print("result", result)
+        # print("result", result)
 
         return result
     except ValueError as e:
