@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import random
 from dataclasses import asdict
 from typing import Any
 from uuid import UUID, uuid4
@@ -20,8 +23,11 @@ from app.policies.policy import (
 )
 from app.schemas.policy import PolicyCreate
 from app.services.poilicy_cache import PolicyCache
+from redis.exceptions import RedisError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 
 class PolicyService:
@@ -288,45 +294,96 @@ class PolicyService:
 
         if cache_data is not None:
             return cache_data
-        policy_result = await self.policy.get_matching_policy_candidates(
-            session=session,
-            identity_type=identity_type,
-            route=route,
-            resource=resource,
-            client_id=client_id,
-            method=method.lower(),
-        )
 
-        if not policy_result:
-            return None
+        # unique lock ownership token for each contender
+        lock_token = uuid4().hex
 
-        exact_match = [policy for policy in policy_result if policy.route == route]
+        wait_timeout = 3.0
+        pool_interval = 0.05
+        deadline = asyncio.get_running_loop().time() + wait_timeout
 
-        wildcard_match = [policy for policy in policy_result if policy.route == "*"]
+        while True:
+            cache_data = await self.policy_cache.get(key=cache_key)
 
-        if len(exact_match) > 1:
-            raise ValueError("Multiple exact policies match the request")
+            if cache_data is not None:
+                return cache_data
 
-        if len(exact_match) == 1:
-            selected_policy = exact_match[0]
+            # attempt to become leader
+            lock_accquired = await self.policy_cache.acquire_lock(
+                cache_key=cache_key, token=lock_token
+            )
 
-        else:
-            if len(wildcard_match) > 1:
-                raise ValueError("Multiple wildcard policies match the request")
+            if lock_accquired:
+                try:
+                    # double check after acquiring lock becoz another worker may have
+                    # populated the cache
+                    cache_data = await self.policy_cache.get(key=cache_key)
 
-            if len(wildcard_match) == 1:
-                selected_policy = wildcard_match[0]
-            else:
-                return None
+                    if cache_data is not None:
+                        return cache_data
 
-        domain_policy = self._convert_to_domain_policy(selected_policy)
+                    policy_result = await self.policy.get_matching_policy_candidates(
+                        session=session,
+                        identity_type=identity_type,
+                        route=route,
+                        resource=resource,
+                        client_id=client_id,
+                        method=method.lower(),
+                    )
 
-        # set cache
-        await self.policy_cache.set(
-            policy=domain_policy,
-            key=cache_key,
-        )
-        return domain_policy
+                    if not policy_result:
+                        return None
+
+                    exact_match = [policy for policy in policy_result if policy.route == route]
+
+                    wildcard_match = [policy for policy in policy_result if policy.route == "*"]
+
+                    if len(exact_match) > 1:
+                        raise ValueError("Multiple exact policies match the request")
+
+                    if len(exact_match) == 1:
+                        selected_policy = exact_match[0]
+
+                    else:
+                        if len(wildcard_match) > 1:
+                            raise ValueError("Multiple wildcard policies match the request")
+
+                        if len(wildcard_match) == 1:
+                            selected_policy = wildcard_match[0]
+                        else:
+                            return None
+
+                    domain_policy = self._convert_to_domain_policy(selected_policy)
+
+                    # set cache
+                    await self.policy_cache.set(
+                        policy=domain_policy,
+                        key=cache_key,
+                    )
+                    return domain_policy
+                finally:
+                    # release lock if this worker still owns one
+                    try:
+                        await self.policy_cache.release_lock(cache_key=cache_key, token=lock_token)
+                    except RedisError:
+                        logger.exception(
+                            "Failed to release policy cache lock",
+                            extra={"cache_key": cache_key},
+                        )
+
+            # lock is accquired by anotehr worker, wait briefy and check again
+            remaining_time = deadline - asyncio.get_running_loop().time()
+
+            if remaining_time <= 0:
+                logger.warning(
+                    "Timeout waiting for policy cache polpulation",
+                    extra={"cache_key": cache_key},
+                )
+                raise TimeoutError("Timed out waiting for policy cache population")
+
+            sleep_duration = min(random.uniform(pool_interval, pool_interval * 2), remaining_time)
+
+            await asyncio.sleep(sleep_duration)
 
     @staticmethod
     def _convert_to_domain_policy(
