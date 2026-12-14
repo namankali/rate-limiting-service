@@ -18,15 +18,25 @@ from app.policies.policy import (
 )
 from redis.asyncio import Redis
 
+_RELEASE_LOCK_SCRIPT = """
+    if redis.call("GET", KEYS[1]) == ARGV[1] then
+        return redis.call("DEL", KEYS[1])
+    end
+
+    return 0
+"""
+
 
 class PolicyCache:
     def __init__(
         self,
         redis_client: Redis,
         ttl_seconds: int = 60,
+        lock_ttl_seconds: int = 10,
     ) -> None:
         self.redis = redis_client
         self.ttl_seconds = ttl_seconds
+        self.lock_ttl_ms = lock_ttl_seconds * 1000
 
     @staticmethod
     def build_key(
@@ -53,6 +63,24 @@ class PolicyCache:
         digest = hashlib.sha256(serialized.encode()).hexdigest()
 
         return f"rate-limit:policy:v1:{digest}"
+
+    @staticmethod
+    def build_lock_key(cache_key: str) -> str:
+        return f"{cache_key}:lock"
+
+    async def acquire_lock(self, cache_key: str, token: str) -> bool:
+        lock_key = self.build_lock_key(cache_key)
+
+        accquired = await self.redis.set(lock_key, token, nx=True, px=self.lock_ttl_ms)
+
+        return bool(accquired)
+
+    async def release_lock(self, cache_key: str, token: str) -> bool:
+        lock_key = self.build_lock_key(cache_key)
+
+        released = await self.redis.eval(_RELEASE_LOCK_SCRIPT, 1, lock_key, token)
+
+        return bool(released)
 
     def _build_algorithm_config(
         self,

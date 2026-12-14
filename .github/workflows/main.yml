@@ -100,6 +100,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
 
+  aws-auth-test:
+    name: AWS OIDC Authentication
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
   container-image-scan:
     name: Container Image Build and Vulnerability Scan
     runs-on: ubuntu-latest
@@ -109,6 +127,7 @@ jobs:
       - dependency-audit
       - static-application-security-test
       - secret-scanning
+      - aws-auth-test
 
     permissions:
       contents: read

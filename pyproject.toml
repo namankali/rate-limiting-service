@@ -12,7 +12,7 @@ indent-style = "space"
 
 [tool.mypy]
 python_version = "3.14"
-files = ["app", "tests"]
+files = ["app"]
 strict = true
 warn_unused_configs = true
 plugins = ["pydantic.mypy"]

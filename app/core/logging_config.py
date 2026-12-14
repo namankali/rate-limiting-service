@@ -1,6 +1,9 @@
 import json
 import logging
+from contextvars import ContextVar
 from datetime import UTC, datetime
+
+request_id_context: ContextVar[str] = ContextVar("request_id", default="-")
 
 
 class JSONFormatter(logging.Formatter):
@@ -11,6 +14,7 @@ class JSONFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
             "service": "rate-limiting",
+            "request_id": request_id_context.get(),
         }
 
         if record.exc_info:
