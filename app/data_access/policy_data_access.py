@@ -99,7 +99,7 @@ class PolicyRepository:
             Policy.client_id == client_id,
             Policy.identity_type == identity_type.value,
             Policy.is_active.is_(True),
-            Policy.method == method,
+            or_(Policy.method == method, Policy.method == "*"),
             or_(Policy.route == route, Policy.route == "*"),
         )
 
