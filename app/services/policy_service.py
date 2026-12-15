@@ -334,24 +334,35 @@ class PolicyService:
                     if not policy_result:
                         return None
 
-                    exact_match = [policy for policy in policy_result if policy.route == route]
+                    selected_policy = None
+                    best_priority = float("inf")
+                    best_count = 0
 
-                    wildcard_match = [policy for policy in policy_result if policy.route == "*"]
+                    for policy in policy_result:
+                        if policy.route == route and policy.method == method:
+                            priority = 1
+                        elif policy.route == "*" and policy.method == method:
+                            priority = 2
+                        elif policy.route == route and policy.method == "*":
+                            priority = 3
+                        elif policy.route == "*" and policy.method == "*":
+                            priority = 4
+                        else:
+                            continue
 
-                    if len(exact_match) > 1:
+                        if priority < best_priority:
+                            selected_policy = policy
+                            best_priority = priority
+                            best_count = 1
+
+                        elif priority == best_priority:
+                            best_count += 1
+
+                    if best_count > 1:
                         raise ValueError("Multiple exact policies match the request")
 
-                    if len(exact_match) == 1:
-                        selected_policy = exact_match[0]
-
-                    else:
-                        if len(wildcard_match) > 1:
-                            raise ValueError("Multiple wildcard policies match the request")
-
-                        if len(wildcard_match) == 1:
-                            selected_policy = wildcard_match[0]
-                        else:
-                            return None
+                    if selected_policy is None:
+                        return None
 
                     domain_policy = self._convert_to_domain_policy(selected_policy)
 
